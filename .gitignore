@@ -1,0 +1,8 @@
+node_modules/
+dist/
+com.vidabo.exchange.sdPlugin/bin/
+com.vidabo.exchange.sdPlugin/images/
+com.vidabo.exchange.sdPlugin/property-inspector/
+com.vidabo.exchange.sdPlugin/logs/
+*.streamDeckPlugin
+.DS_Store

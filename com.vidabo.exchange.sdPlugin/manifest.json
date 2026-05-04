@@ -1,0 +1,45 @@
+{
+  "UUID": "com.vidabo.exchange",
+  "Name": "Exchange Online",
+  "Version": "1.0.0.0",
+  "Author": "Vincent",
+  "Description": "Stream Deck integration for Microsoft Exchange Online. Shows unread email count via Microsoft Graph API.",
+  "Category": "Exchange Online",
+  "Icon": "images/exchange",
+  "CategoryIcon": "images/exchange",
+  "CodePath": "bin/plugin.js",
+  "Nodejs": {
+    "Version": "20",
+    "Debug": "enabled"
+  },
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "10.15"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "Unread Emails",
+      "UUID": "com.vidabo.exchange.unread-count",
+      "Icon": "images/exchange",
+      "Tooltip": "Shows the number of unread emails in your mailbox",
+      "PropertyInspectorPath": "property-inspector/unread-count.html",
+      "States": [
+        {
+          "Image": "images/exchange",
+          "TitleAlignment": "middle",
+          "FontSize": 16
+        }
+      ]
+    }
+  ]
+}

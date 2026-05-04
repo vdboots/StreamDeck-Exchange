@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Exchange Settings</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #2d2d2d; color: #ccc; margin: 0; padding: 0; }
+      .sdpi-wrapper { padding: 8px 16px; }
+      h3 { color: #999; margin: 16px 0 8px 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+      .sdpi-item { display: flex; align-items: center; margin: 4px 0; min-height: 28px; }
+      .sdpi-item-label { flex: 0 0 100px; font-size: 12px; color: #aaa; }
+      .sdpi-item-value { flex: 1; background: #3b3b3b; border: 1px solid #555; border-radius: 3px; color: #ddd; padding: 4px 8px; font-size: 12px; }
+      .sdpi-item-value:focus { border-color: #0078d4; outline: none; }
+      .info-text { color: #888; font-size: 11px; margin: 4px 0; line-height: 1.4; }
+      .status { padding: 8px; border-radius: 4px; margin: 8px 0; font-size: 12px; text-align: center; }
+      .status.connected { background: #1a3a1a; color: #4caf50; }
+      .status.disconnected { background: #3a1a1a; color: #f44336; }
+      button { background: #0078d4; color: white; border: none; border-radius: 3px; padding: 6px 16px; cursor: pointer; font-size: 12px; width: 100%; margin: 4px 0; }
+      button:hover { background: #106ebe; }
+      button.danger { background: #d42020; }
+      button.danger:hover { background: #b41a1a; }
+    </style>
+  </head>
+  <body>
+    <div class="sdpi-wrapper">
+      <div id="authStatus" class="status disconnected">Not connected</div>
+
+      <button id="btnSetup" onclick="openSetup()">Sign in with Microsoft</button>
+      <button id="btnLogout" class="danger" onclick="logout()" style="display:none">Sign out</button>
+
+      <h3>Azure App Registration</h3>
+
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Client ID</div>
+        <input class="sdpi-item-value" type="text" id="clientId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+      </div>
+
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Client Secret</div>
+        <input class="sdpi-item-value" type="password" id="clientSecret" placeholder="Optional (confidential apps only)" />
+      </div>
+
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Tenant ID</div>
+        <input class="sdpi-item-value" type="text" id="tenantId" placeholder="common (or your tenant ID)" />
+      </div>
+
+      <p class="info-text">
+        Create an App Registration in Azure Entra ID with scope
+        <strong>Mail.Read</strong> and redirect URI
+        <strong>http://localhost:58921/callback</strong>.<br/>
+        Without client secret: enable "Allow public client flows" in Azure.
+      </p>
+
+      <h3>Polling</h3>
+
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Interval (sec)</div>
+        <input class="sdpi-item-value" type="number" id="pollIntervalSeconds" min="15" max="3600" />
+      </div>
+
+      <h3>Folder</h3>
+
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Folder ID</div>
+        <input class="sdpi-item-value" type="text" id="folderId" placeholder="inbox" />
+      </div>
+
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Folder Name</div>
+        <input class="sdpi-item-value" type="text" id="folderName" placeholder="Inbox" />
+      </div>
+
+      <h3>Advanced</h3>
+
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Redirect Port</div>
+        <input class="sdpi-item-value" type="number" id="redirectPort" min="1024" max="65535" />
+      </div>
+    </div>
+
+    <script>
+      let websocket = null;
+      let uuid = null;
+      let actionSettings = {};
+      let globalSettings = {};
+
+      const SETTINGS_FIELDS = ['clientId', 'clientSecret', 'tenantId', 'pollIntervalSeconds', 'folderId', 'folderName', 'redirectPort'];
+      const DEFAULTS = {
+        clientId: '',
+        clientSecret: '',
+        tenantId: 'common',
+        pollIntervalSeconds: 60,
+        folderId: 'inbox',
+        folderName: 'Inbox',
+        redirectPort: 58921,
+      };
+
+      function connectElgatoStreamDeckSocket(inPort, inPropertyInspectorUUID, inRegisterEvent, inInfo, inActionInfo) {
+        uuid = inPropertyInspectorUUID;
+        const actionInfo = JSON.parse(inActionInfo);
+        actionSettings = actionInfo.payload.settings || {};
+
+        websocket = new WebSocket('ws://127.0.0.1:' + inPort);
+
+        websocket.onopen = function () {
+          websocket.send(JSON.stringify({ event: inRegisterEvent, uuid: uuid }));
+          websocket.send(JSON.stringify({ event: 'getGlobalSettings', context: uuid }));
+        };
+
+        websocket.onmessage = function (event) {
+          const data = JSON.parse(event.data);
+          if (data.event === 'didReceiveGlobalSettings') {
+            globalSettings = data.payload.settings || {};
+            updateAuthStatus();
+          }
+          if (data.event === 'didReceiveSettings') {
+            actionSettings = data.payload.settings || {};
+            loadSettingsToUI();
+          }
+        };
+
+        loadSettingsToUI();
+
+        SETTINGS_FIELDS.forEach(function (field) {
+          const el = document.getElementById(field);
+          if (el) {
+            el.addEventListener('change', saveSettings);
+            el.addEventListener('input', debounce(saveSettings, 500));
+          }
+        });
+      }
+
+      function loadSettingsToUI() {
+        SETTINGS_FIELDS.forEach(function (field) {
+          const el = document.getElementById(field);
+          if (el) {
+            const val = actionSettings[field] !== undefined ? actionSettings[field] : DEFAULTS[field];
+            el.value = val;
+          }
+        });
+        updateAuthStatus();
+      }
+
+      function saveSettings() {
+        const settings = {};
+        SETTINGS_FIELDS.forEach(function (field) {
+          const el = document.getElementById(field);
+          if (el) {
+            settings[field] = el.type === 'number' ? Number(el.value) : el.value;
+          }
+        });
+
+        actionSettings = settings;
+
+        if (websocket && websocket.readyState === WebSocket.OPEN) {
+          websocket.send(JSON.stringify({
+            event: 'setSettings',
+            context: uuid,
+            payload: settings
+          }));
+        }
+      }
+
+      function updateAuthStatus() {
+        const status = document.getElementById('authStatus');
+        const btnSetup = document.getElementById('btnSetup');
+        const btnLogout = document.getElementById('btnLogout');
+
+        if (globalSettings.isAuthenticated) {
+          status.className = 'status connected';
+          status.textContent = 'Connected to ' + (globalSettings.userEmail || 'Exchange Online');
+          btnSetup.style.display = 'none';
+          btnLogout.style.display = 'block';
+        } else {
+          status.className = 'status disconnected';
+          status.textContent = 'Not connected';
+          btnSetup.style.display = 'block';
+          btnLogout.style.display = 'none';
+        }
+      }
+
+      function openSetup() {
+        saveSettings();
+        if (websocket && websocket.readyState === WebSocket.OPEN) {
+          websocket.send(JSON.stringify({
+            event: 'sendToPlugin',
+            action: 'com.vidabo.exchange.unread-count',
+            context: uuid,
+            payload: { command: 'login' }
+          }));
+        }
+      }
+
+      function logout() {
+        if (websocket && websocket.readyState === WebSocket.OPEN) {
+          websocket.send(JSON.stringify({
+            event: 'sendToPlugin',
+            action: 'com.vidabo.exchange.unread-count',
+            context: uuid,
+            payload: { command: 'logout' }
+          }));
+        }
+      }
+
+      function debounce(fn, delay) {
+        let timer;
+        return function () {
+          clearTimeout(timer);
+          timer = setTimeout(fn, delay);
+        };
+      }
+    </script>
+  </body>
+</html>
